@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-03
+
+### Accounts
+- **A second person can now be set up with their own account**, with your
+  exercise list copied over so their picker isn't empty on day one. Their
+  workouts and sets stay private to them, and yours to you. Added
+  `supabase/migrations/0008_seed_exercises_for_new_user.sql` — create their
+  account in the Supabase dashboard first, put their email in the file, then run
+  it in the SQL editor. Safe to re-run.
+
 ## 2026-09-09 (night)
 
 ### Home

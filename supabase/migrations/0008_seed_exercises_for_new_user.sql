@@ -38,6 +38,8 @@ begin
   select friend_id, e.name, e.category
   from exercises e
   where e.user_id = source_id
+    -- The app creates Run and Erg itself, with the units they need.
+    and e.category <> 'Cardio'
   on conflict (user_id, name) do update set category = excluded.category;
 
   get diagnostics seeded = row_count;

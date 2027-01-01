@@ -12,6 +12,7 @@ import {
   AbsIcon,
   ArmsIcon,
   BackIcon,
+  CardioIcon,
   ChestIcon,
   LegsIcon,
   OtherIcon,
@@ -53,6 +54,11 @@ const CATEGORY_STYLE: Record<
     icon: AbsIcon,
     className:
       "bg-teal-100 text-teal-900 hover:bg-teal-200 dark:bg-teal-950 dark:text-teal-200 dark:hover:bg-teal-900",
+  },
+  Cardio: {
+    icon: CardioIcon,
+    className:
+      "bg-lime-200 text-lime-900 hover:bg-lime-300 dark:bg-lime-950 dark:text-lime-200 dark:hover:bg-lime-900",
   },
   Other: {
     icon: OtherIcon,

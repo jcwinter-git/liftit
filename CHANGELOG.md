@@ -1,5 +1,34 @@
 # Changelog
 
+## 2027-01-01
+
+**Run `supabase/migrations/0009_cardio_and_exercise_delete.sql` in the Supabase
+SQL editor before deploying this.** Nothing already logged is changed.
+
+### Logging a workout
+- **You can see what you're typing when adding an exercise.** The name field was
+  squeezed between the body-part button and Add / Cancel; it now gets its own
+  full-width row.
+- **Cardio is a new body part**, with a running-man icon, in lime. Pick **Run** or
+  **Erg**, then fill in **Distance** and **Pace**: miles and per mile for Run,
+  meters and per 500m for Erg. Type pace as plain digits (`830` becomes `8:30`).
+  Both boxes are needed to save a set.
+- **Exercise dropdowns are sorted by how recently you did each one**, including the
+  filter on History. Anything never logged goes last.
+- If a body part's usual exercise has been renamed or deleted, your most recent one
+  is pre-selected instead.
+- The running man used to belong to Other, which now has a dumbbell.
+
+### Exercises
+- **Rename or delete exercises** from the new **Edit exercises** page in the menu.
+  A rename carries over to everything already logged. Delete asks first, and says
+  how many sets and workouts you'd lose.
+
+### Home and History
+- Cardio shows distance and average pace, and its trend charts plot distance.
+- Cardio counts toward the calendar's green shading by time spent: each minute
+  counts like 100 lbs lifted.
+
 ## 2026-11-03
 
 ### Accounts

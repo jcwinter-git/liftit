@@ -7,6 +7,8 @@ import {
   type ExerciseHistory,
   type WorkoutListItem,
 } from "@/lib/api/workouts";
+import { formatPaceWithUnit } from "@/lib/cardio";
+import { formatMeasure, measureFor, valueIn } from "@/lib/volume";
 import { ExerciseTrendChart } from "@/components/exercise-trend-chart";
 import { CATEGORY_STYLE } from "@/components/body-part-picker";
 import { CATEGORY_STROKE, CATEGORY_TEXT } from "@/lib/category-colors";
@@ -35,13 +37,15 @@ export default function HistoryPage() {
     return EXERCISE_CATEGORIES.filter((c) => present.has(c));
   }, [histories]);
 
-  const alphabetical = useMemo(
-    () =>
-      [...histories].sort((a, b) =>
+  const byRecency = useMemo(() => {
+    const lastUsed = (h: ExerciseHistory) =>
+      h.entries[h.entries.length - 1]?.date ?? "";
+    return [...histories].sort(
+      (a, b) =>
+        lastUsed(b).localeCompare(lastUsed(a)) ||
         a.exercise.name.localeCompare(b.exercise.name),
-      ),
-    [histories],
-  );
+    );
+  }, [histories]);
 
   // Already sorted by frequency from the query; filters preserve that order.
   const visible = histories.filter(
@@ -84,7 +88,7 @@ export default function HistoryPage() {
                 Clear ({exerciseIds.length})
               </button>
             )}
-            {alphabetical.map((h) => (
+            {byRecency.map((h) => (
               <button
                 key={h.exercise.id}
                 type="button"
@@ -133,14 +137,15 @@ export default function HistoryPage() {
       ) : (
         <div className="flex flex-col gap-6">
           {visible.map((h) => {
-            const weighted = h.entries.some((e) => e.weighted);
+            const measure = measureFor(h.entries);
+            const paceUnit = h.exercise.pace_unit;
             const latest = h.entries[h.entries.length - 1];
             const maxWeight = h.entries.reduce<number | null>(
               (best, e) =>
                 e.maxWeight == null ? best : Math.max(best ?? 0, e.maxWeight),
               null,
             );
-            const latestValue = weighted ? latest.volume : latest.totalReps;
+            const latestValue = valueIn(latest, measure);
 
             return (
               <div key={h.exercise.id} className="flex flex-col gap-1">
@@ -154,14 +159,17 @@ export default function HistoryPage() {
                     {h.exercise.name}
                   </Link>
                   <span className="text-xs text-muted-foreground">
-                    {Math.round(latestValue)} {weighted ? "lbs" : "reps"}
+                    {formatMeasure(latestValue, measure, paceUnit)}
+                    {latest.avgPace != null &&
+                      ` @ ${formatPaceWithUnit(latest.avgPace, paceUnit)}`}
                     {maxWeight != null && ` (max ${maxWeight})`}
                   </span>
                 </div>
                 {h.entries.length > 1 ? (
                   <ExerciseTrendChart
                     entries={h.entries}
-                    weighted={weighted}
+                    measure={measure}
+                    paceUnit={paceUnit}
                     stroke={CATEGORY_STROKE[h.exercise.category]}
                   />
                 ) : (

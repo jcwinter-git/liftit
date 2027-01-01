@@ -11,8 +11,20 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { groupSetsByWorkout, type WorkoutVolume } from "@/lib/volume";
+import { formatDistance, formatPaceWithUnit } from "@/lib/cardio";
+import {
+  groupSetsByWorkout,
+  measureFor,
+  valueIn,
+  type WorkoutVolume,
+} from "@/lib/volume";
 import type { Exercise } from "@/lib/types";
+
+const MEASURE_LABEL = {
+  distance: { title: "Distance over time", column: "Distance" },
+  volume: { title: "Volume over time (weight × reps)", column: "Volume" },
+  reps: { title: "Total reps over time", column: "Total reps" },
+};
 
 export default function ExerciseDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -30,14 +42,16 @@ export default function ExerciseDetailPage() {
     return <p className="text-sm text-muted-foreground">Exercise not found.</p>;
   }
 
-  const anyWeighted = entries.some((e) => e.weighted);
+  const measure = measureFor(entries);
+  const isCardio = measure === "distance";
+  const label = MEASURE_LABEL[measure];
 
   const chartData = entries.map((e) => ({
     label: new Date(e.date + "T00:00:00").toLocaleDateString(undefined, {
       month: "short",
       day: "numeric",
     }),
-    value: anyWeighted ? e.volume : e.totalReps,
+    value: valueIn(e, measure),
   }));
 
   return (
@@ -52,7 +66,7 @@ export default function ExerciseDetailPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">
-            {anyWeighted ? "Volume over time (weight × reps)" : "Total reps over time"}
+            {label.title}
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -61,7 +75,7 @@ export default function ExerciseDetailPage() {
               No sets logged for this exercise yet.
             </p>
           ) : (
-            <VolumeChart data={chartData} />
+            <VolumeChart data={chartData} label={label.column} />
           )}
         </CardContent>
       </Card>
@@ -75,9 +89,8 @@ export default function ExerciseDetailPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Date</TableHead>
-                <TableHead className="text-right">
-                  {anyWeighted ? "Volume" : "Total reps"}
-                </TableHead>
+                <TableHead className="text-right">{label.column}</TableHead>
+                {isCardio && <TableHead className="text-right">Pace</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -91,8 +104,16 @@ export default function ExerciseDetailPage() {
                     })}
                   </TableCell>
                   <TableCell className="text-right">
-                    {anyWeighted ? e.volume : e.totalReps}
+                    {isCardio
+                      ? formatDistance(e.distance, exercise.pace_unit)
+                      : valueIn(e, measure)}
                   </TableCell>
+                  {isCardio && (
+                    <TableCell className="text-right">
+                      {e.avgPace != null &&
+                        formatPaceWithUnit(e.avgPace, exercise.pace_unit)}
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>

@@ -1,12 +1,14 @@
 import { CATEGORY_STYLE } from "@/components/body-part-picker";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatVolume } from "@/lib/volume";
+import { formatDistance, formatPaceWithUnit } from "@/lib/cardio";
+import { formatMeasure } from "@/lib/volume";
 import type { WorkoutDetail, WorkoutSetRow } from "@/lib/api/workouts";
-import type { ExerciseCategory } from "@/lib/types";
+import type { ExerciseCategory, PaceUnit } from "@/lib/types";
 
 type ExerciseGroup = {
   name: string;
   category: ExerciseCategory;
+  paceUnit: PaceUnit | null;
   sets: WorkoutSetRow[];
 };
 
@@ -21,6 +23,7 @@ function groupByExercise(workout: WorkoutDetail): ExerciseGroup[] {
       groups.set(key, {
         name: s.exercise?.name ?? "Unknown exercise",
         category: s.exercise?.category ?? "Other",
+        paceUnit: s.exercise?.pace_unit ?? null,
         sets: [],
       });
     }
@@ -30,16 +33,23 @@ function groupByExercise(workout: WorkoutDetail): ExerciseGroup[] {
 }
 
 function setLabel(set: WorkoutSetRow): string {
+  if (set.distance != null && set.pace_seconds != null) {
+    const unit = set.exercise?.pace_unit ?? null;
+    return `${formatDistance(set.distance, unit)} @ ${formatPaceWithUnit(set.pace_seconds, unit)}`;
+  }
   return set.weight != null ? `${set.weight} x ${set.reps}` : `${set.reps} reps`;
 }
 
-function groupTotal(group: ExerciseGroup) {
-  const weighted = group.sets.some((s) => s.weight != null);
-  const total = group.sets.reduce(
-    (sum, s) => sum + (weighted ? (s.weight ?? 0) * s.reps : s.reps),
-    0,
-  );
-  return { weighted, total };
+function groupTotal(group: ExerciseGroup): string {
+  const sum = (value: (s: WorkoutSetRow) => number) =>
+    group.sets.reduce((total, s) => total + value(s), 0);
+
+  if (group.sets.some((s) => s.distance != null)) {
+    return formatMeasure(sum((s) => s.distance ?? 0), "distance", group.paceUnit);
+  }
+  return group.sets.some((s) => s.weight != null)
+    ? formatMeasure(sum((s) => (s.weight ?? 0) * s.reps), "volume")
+    : formatMeasure(sum((s) => s.reps), "reps");
 }
 
 // Two ways to read the same workout: full cards on the detail page, and a
@@ -53,12 +63,20 @@ export function WorkoutSummary({
 }) {
   const groups = groupByExercise(workout);
 
+  // Deleting an exercise can leave a workout with nothing in it.
+  if (groups.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        No exercises left in this workout.
+      </p>
+    );
+  }
+
   if (variant === "compact") {
     return (
       <div className="flex flex-col gap-3">
         {groups.map((group) => {
           const { icon: Icon, className } = CATEGORY_STYLE[group.category];
-          const { weighted, total } = groupTotal(group);
           return (
             <div key={group.name} className="flex items-start gap-2">
               <span className={`mt-0.5 shrink-0 rounded-md p-1 ${className}`}>
@@ -71,7 +89,7 @@ export function WorkoutSummary({
                 </p>
               </div>
               <p className="shrink-0 text-xs text-muted-foreground">
-                {formatVolume(total, weighted)}
+                {groupTotal(group)}
               </p>
             </div>
           );
@@ -84,7 +102,6 @@ export function WorkoutSummary({
     <div className="flex flex-col gap-4">
       {groups.map((group) => {
         const { icon: Icon, className } = CATEGORY_STYLE[group.category];
-        const { weighted, total } = groupTotal(group);
 
         return (
           <Card key={group.name}>
@@ -105,7 +122,7 @@ export function WorkoutSummary({
                 ))}
               </ul>
               <p className="text-right text-xs text-foreground">
-                Total: {formatVolume(total, weighted)}
+                Total: {groupTotal(group)}
               </p>
             </CardContent>
           </Card>

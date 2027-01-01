@@ -8,18 +8,17 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 
-const chartConfig = {
-  value: {
-    label: "Volume",
-    color: "#3b82f6",
-  },
-} satisfies ChartConfig;
-
 export function VolumeChart({
   data,
+  label,
 }: {
   data: { label: string; value: number }[];
+  label: string;
 }) {
+  const chartConfig = {
+    value: { label, color: "#3b82f6" },
+  } satisfies ChartConfig;
+
   return (
     <ChartContainer config={chartConfig} className="max-h-64 w-full">
       <BarChart data={data}>

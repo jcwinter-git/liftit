@@ -53,6 +53,13 @@ export function Nav() {
               >
                 History
               </Link>
+              <Link
+                to="/exercises"
+                onClick={() => setOpen(false)}
+                className="rounded-md px-2 py-2 text-sm hover:bg-accent"
+              >
+                Edit exercises
+              </Link>
               <button
                 type="button"
                 onClick={handleSignOut}

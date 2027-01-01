@@ -1,10 +1,18 @@
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import type { WorkoutVolume } from "@/lib/volume";
+import { formatPaceWithUnit } from "@/lib/cardio";
+import type { PaceUnit } from "@/lib/types";
+import {
+  formatMeasure,
+  valueIn,
+  type Measure,
+  type WorkoutVolume,
+} from "@/lib/volume";
 
 type Point = {
   date: string;
   value: number;
   maxWeight: number | null;
+  avgPace: number | null;
 };
 
 function shortDate(date: string) {
@@ -17,11 +25,13 @@ function shortDate(date: string) {
 function TrendTooltip({
   active,
   payload,
-  weighted,
+  measure,
+  paceUnit,
 }: {
   active?: boolean;
   payload?: { payload: Point }[];
-  weighted: boolean;
+  measure: Measure;
+  paceUnit: PaceUnit | null;
 }) {
   if (!active || !payload?.length) return null;
   const point = payload[0].payload;
@@ -29,7 +39,9 @@ function TrendTooltip({
     <div className="rounded-md border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-sm">
       <div>{shortDate(point.date)}</div>
       <div className="text-muted-foreground">
-        {Math.round(point.value)} {weighted ? "lbs" : "reps"}
+        {formatMeasure(point.value, measure, paceUnit)}
+        {point.avgPace != null &&
+          ` @ ${formatPaceWithUnit(point.avgPace, paceUnit)}`}
         {point.maxWeight != null && ` (max ${point.maxWeight})`}
       </div>
     </div>
@@ -41,22 +53,25 @@ function TrendTooltip({
 function compact(value: number) {
   return value >= 1000
     ? `${(value / 1000).toFixed(value >= 10000 ? 0 : 1)}k`
-    : String(Math.round(value));
+    : String(Math.round(value * 10) / 10);
 }
 
 export function ExerciseTrendChart({
   entries,
-  weighted,
+  measure,
+  paceUnit = null,
   stroke = "currentColor",
 }: {
   entries: WorkoutVolume[];
-  weighted: boolean;
+  measure: Measure;
+  paceUnit?: PaceUnit | null;
   stroke?: string;
 }) {
   const data: Point[] = entries.map((e) => ({
     date: e.date,
-    value: weighted ? e.volume : e.totalReps,
+    value: valueIn(e, measure),
     maxWeight: e.maxWeight,
+    avgPace: e.avgPace,
   }));
 
   return (
@@ -76,7 +91,7 @@ export function ExerciseTrendChart({
           />
           <Tooltip
             cursor={false}
-            content={<TrendTooltip weighted={weighted} />}
+            content={<TrendTooltip measure={measure} paceUnit={paceUnit} />}
           />
           <Line
             type="monotone"

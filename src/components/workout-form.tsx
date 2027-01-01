@@ -27,15 +27,23 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { createExercise, saveWorkout, updateWorkout } from "@/lib/api/workouts";
-import { defaultExerciseId } from "@/lib/exercise-defaults";
-import { type ExerciseStats } from "@/lib/volume";
+import { formatPace, maskPace, parsePace } from "@/lib/cardio";
+import { defaultExerciseId, sortByRecency } from "@/lib/exercise-defaults";
+import { measureFor, valueIn, type ExerciseStats } from "@/lib/volume";
 import {
   emptyBlock,
   emptySet,
+  hasInput,
   uid,
   type Block,
+  type SetField,
 } from "@/lib/workout-blocks";
-import type { Exercise, ExerciseCategory } from "@/lib/types";
+import type {
+  Exercise,
+  ExerciseCategory,
+  PaceUnit,
+  WorkoutBlockInput,
+} from "@/lib/types";
 
 function todayLocal() {
   const now = new Date();
@@ -66,7 +74,9 @@ export function WorkoutForm({
   onSaved: (workoutId: string) => void;
 }) {
   const isEdit = mode === "edit";
-  const [exercises, setExercises] = useState(initialExercises);
+  const [exercises, setExercises] = useState(() =>
+    sortByRecency(initialExercises, exerciseStats),
+  );
   const [date, setDate] = useState(initialDate ?? todayLocal());
   const [notes, setNotes] = useState(initialNotes);
   const [blocks, setBlocks] = useState<Block[]>(initialBlocks ?? [emptyBlock()]);
@@ -133,7 +143,7 @@ export function WorkoutForm({
         // Copy the last set that actually has something in it — the trailing
         // row is often a blank one you just added.
         const source =
-          [...b.sets].reverse().find((x) => x.weight.trim() || x.reps.trim()) ??
+          [...b.sets].reverse().find(hasInput) ??
           b.sets[b.sets.length - 1];
         return {
           ...b,
@@ -166,7 +176,7 @@ export function WorkoutForm({
   function updateSet(
     blockId: string,
     setId: string,
-    field: "weight" | "reps",
+    field: SetField,
     value: string,
   ) {
     setBlocks((bs) =>
@@ -186,10 +196,14 @@ export function WorkoutForm({
   async function handleCreateExercise(
     name: string,
     category: ExerciseCategory,
+    paceUnit?: PaceUnit,
   ): Promise<Exercise> {
-    const exercise = await createExercise(name, category);
+    const exercise = await createExercise(name, category, paceUnit);
     setExercises((prev) =>
-      prev.some((e) => e.id === exercise.id) ? prev : [...prev, exercise],
+      [
+      exercise,
+      ...prev.filter((e) => e.id !== exercise.id),
+    ],
     );
     return exercise;
   }
@@ -197,21 +211,35 @@ export function WorkoutForm({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
 
-    const payloadBlocks = blocks
-      .filter((b) => b.exerciseId)
-      .map((b) => ({
-        exerciseId: b.exerciseId,
-        sets: b.sets
-          .filter((s) => s.reps !== "")
-          .map((s) => ({
+    const payloadBlocks: WorkoutBlockInput[] = [];
+    for (const block of blocks) {
+      if (!block.exerciseId) continue;
+      const sets: WorkoutBlockInput["sets"] = [];
+      for (const s of block.sets) {
+        if (block.category === "Cardio") {
+          if (!s.distance && !s.pace) continue;
+          const distance = Number(s.distance);
+          const pace = parsePace(s.pace);
+          // Half-filled cardio would otherwise vanish without a word.
+          if (!(distance > 0) || pace === null) {
+            toast.error("Cardio needs a distance and a pace, like 3.1 at 8:30.");
+            return;
+          }
+          sets.push({ weight: null, reps: 0, distance, pace_seconds: pace });
+        } else if (s.reps !== "") {
+          sets.push({
             reps: Number(s.reps),
             weight: s.weight === "" ? null : Number(s.weight),
-          })),
-      }))
-      .filter((b) => b.sets.length > 0);
+            distance: null,
+            pace_seconds: null,
+          });
+        }
+      }
+      if (sets.length > 0) payloadBlocks.push({ exerciseId: block.exerciseId, sets });
+    }
 
     if (payloadBlocks.length === 0) {
-      toast.error("Add at least one exercise with a set (reps required).");
+      toast.error("Add at least one exercise with a set filled in.");
       return;
     }
 
@@ -295,7 +323,12 @@ export function WorkoutForm({
             // Before anything is typed, match the unit this exercise is usually
             // logged in so the current and previous figures read the same way.
             const weighted = hasWeight || (!hasReps && (stats?.weighted ?? false));
+            const isCardio = block.category === "Cardio";
+            const paceUnit = exercises.find(
+              (e) => e.id === block.exerciseId,
+            )?.pace_unit;
             const currentValue = block.sets.reduce((sum, s) => {
+              if (isCardio) return sum + (Number(s.distance) || 0);
               const reps = Number(s.reps) || 0;
               return sum + (weighted ? (Number(s.weight) || 0) * reps : reps);
             }, 0);
@@ -326,7 +359,7 @@ export function WorkoutForm({
                 )}
 
                 <CardContent className="flex flex-col gap-3 pl-9">
-                  <div className="flex items-start gap-2 pr-6">
+                  <div className="flex flex-wrap items-start gap-2 pr-6">
                     <div className="w-36 shrink-0">
                       <BodyPartPicker
                         value={block.category}
@@ -338,7 +371,7 @@ export function WorkoutForm({
                         }
                       />
                     </div>
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 has-data-creating:basis-full">
                       {block.category ? (
                         <ExercisePicker
                           exercises={exercises}
@@ -358,42 +391,108 @@ export function WorkoutForm({
                   </div>
 
                   <div className="flex flex-col gap-2">
+                    {isCardio && paceUnit && (
+                      <div className="flex gap-2 text-xs text-muted-foreground">
+                        <span className="w-4" />
+                        <span className="w-24 pl-2.5">
+                          {paceUnit === "mile" ? "miles" : "meters"}
+                        </span>
+                        <span className="invisible text-base leading-none">@</span>
+                        <span className="w-20 pl-2.5">
+                          {paceUnit === "mile" ? "per mile" : "per 500m"}
+                        </span>
+                      </div>
+                    )}
                     {block.sets.map((set, i) => (
                       <div key={set.localId} className="flex items-center gap-2">
                         <span className="w-4 text-sm text-muted-foreground">
                           {i + 1}
                         </span>
-                        <Input
-                          type="number"
-                          inputMode="decimal"
-                          placeholder="Weight"
-                          className="h-11 w-24 text-base"
-                          value={set.weight}
-                          onChange={(e) =>
-                            updateSet(
-                              block.localId,
-                              set.localId,
-                              "weight",
-                              e.target.value,
-                            )
-                          }
-                        />
-                        <span className="text-base text-muted-foreground">x</span>
-                        <Input
-                          type="number"
-                          inputMode="numeric"
-                          placeholder="Reps"
-                          className="h-11 w-20 text-base"
-                          value={set.reps}
-                          onChange={(e) =>
-                            updateSet(
-                              block.localId,
-                              set.localId,
-                              "reps",
-                              e.target.value,
-                            )
-                          }
-                        />
+                        {isCardio ? (
+                          <>
+                            <Input
+                              type="number"
+                              inputMode="decimal"
+                              step="any"
+                              min="0"
+                              placeholder="Distance"
+                              aria-label="Distance"
+                              className="h-11 w-24 text-base"
+                              value={set.distance}
+                              onChange={(e) =>
+                                updateSet(
+                                  block.localId,
+                                  set.localId,
+                                  "distance",
+                                  e.target.value,
+                                )
+                              }
+                            />
+                            <span className="text-base text-muted-foreground">@</span>
+                            <Input
+                              inputMode="numeric"
+                              placeholder="Pace"
+                              aria-label="Pace"
+                              className="h-11 w-20 text-base"
+                              value={set.pace}
+                              onChange={(e) =>
+                                updateSet(
+                                  block.localId,
+                                  set.localId,
+                                  "pace",
+                                  maskPace(e.target.value),
+                                )
+                              }
+                              onBlur={() => {
+                                // Spell a bare "8" out as 8:00 so it's clear
+                                // what will be saved.
+                                const seconds = parsePace(set.pace);
+                                if (seconds) {
+                                  updateSet(
+                                    block.localId,
+                                    set.localId,
+                                    "pace",
+                                    formatPace(seconds),
+                                  );
+                                }
+                              }}
+                            />
+                          </>
+                        ) : (
+                          <>
+                            <Input
+                              type="number"
+                              inputMode="decimal"
+                              placeholder="Weight"
+                              className="h-11 w-24 text-base"
+                              value={set.weight}
+                              onChange={(e) =>
+                                updateSet(
+                                  block.localId,
+                                  set.localId,
+                                  "weight",
+                                  e.target.value,
+                                )
+                              }
+                            />
+                            <span className="text-base text-muted-foreground">x</span>
+                            <Input
+                              type="number"
+                              inputMode="numeric"
+                              placeholder="Reps"
+                              className="h-11 w-20 text-base"
+                              value={set.reps}
+                              onChange={(e) =>
+                                updateSet(
+                                  block.localId,
+                                  set.localId,
+                                  "reps",
+                                  e.target.value,
+                                )
+                              }
+                            />
+                          </>
+                        )}
                         {block.sets.length > 1 && (
                           <Button
                             type="button"
@@ -409,9 +508,7 @@ export function WorkoutForm({
                           <AddSetButton
                             onAdd={() => addSet(block.localId)}
                             onDuplicate={() => duplicateLastSet(block.localId)}
-                            canDuplicate={block.sets.some(
-                              (x) => x.weight.trim() !== "" || x.reps.trim() !== "",
-                            )}
+                            canDuplicate={block.sets.some(hasInput)}
                           />
                         )}
                       </div>
@@ -421,16 +518,10 @@ export function WorkoutForm({
                   {block.exerciseId && stats?.prev && (
                     <BeatBar
                       current={currentValue}
-                      prev={
-                        stats.prev.weighted
-                          ? stats.prev.volume
-                          : stats.prev.totalReps
-                      }
+                      prev={valueIn(stats.prev, measureFor([stats.prev]))}
                       max={
                         stats.max
-                          ? stats.max.weighted
-                            ? stats.max.volume
-                            : stats.max.totalReps
+                          ? valueIn(stats.max, measureFor([stats.max]))
                           : null
                       }
                     />

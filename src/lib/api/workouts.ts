@@ -1,5 +1,12 @@
 import { supabase } from "@/lib/supabase";
-import type { Exercise, ExerciseCategory, SaveWorkoutInput } from "@/lib/types";
+import { cardioMinutes } from "@/lib/cardio";
+import type {
+  Exercise,
+  ExerciseCategory,
+  PaceUnit,
+  SaveWorkoutInput,
+  WorkoutBlockInput,
+} from "@/lib/types";
 import {
   groupSetsByWorkout,
   statsFromWorkouts,
@@ -11,7 +18,7 @@ import {
 export async function fetchExercises(): Promise<Exercise[]> {
   const { data, error } = await supabase
     .from("exercises")
-    .select("id, name, category")
+    .select("id, name, category, pace_unit")
     .order("name");
   if (error) throw new Error(error.message);
   return data ?? [];
@@ -20,18 +27,75 @@ export async function fetchExercises(): Promise<Exercise[]> {
 export async function createExercise(
   name: string,
   category: ExerciseCategory,
+  paceUnit: PaceUnit | null = null,
 ): Promise<Exercise> {
   const trimmed = name.trim();
   if (!trimmed) throw new Error("Exercise name is required");
 
   const { data, error } = await supabase
     .from("exercises")
-    .upsert({ name: trimmed, category }, { onConflict: "user_id,name" })
-    .select("id, name, category")
+    .upsert(
+      { name: trimmed, category, pace_unit: paceUnit },
+      { onConflict: "user_id,name" },
+    )
+    .select("id, name, category, pace_unit")
     .single();
 
   if (error) throw new Error(error.message);
   return data;
+}
+
+export async function renameExercise(id: string, name: string): Promise<void> {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error("Exercise name is required");
+
+  const { error } = await supabase
+    .from("exercises")
+    .update({ name: trimmed })
+    .eq("id", id)
+    .select("id")
+    .single();
+  // 23505: unique violation on (user_id, name)
+  if (error?.code === "23505") {
+    throw new Error(`You already have an exercise called "${trimmed}"`);
+  }
+  if (error) throw new Error(error.message);
+}
+
+// The database cascades this to every set logged for the exercise.
+export async function deleteExercise(id: string): Promise<void> {
+  const { error } = await supabase.from("exercises").delete().eq("id", id);
+  if (error) throw new Error(error.message);
+}
+
+// How much would be lost by deleting an exercise.
+export async function fetchExerciseUsage(
+  id: string,
+): Promise<{ sets: number; workouts: number }> {
+  const { data, error } = await supabase
+    .from("sets")
+    .select("workout_id")
+    .eq("exercise_id", id);
+  if (error) throw new Error(error.message);
+  const rows = data ?? [];
+  return {
+    sets: rows.length,
+    workouts: new Set(rows.map((r) => r.workout_id as string)).size,
+  };
+}
+
+function toSetRows(workoutId: string, blocks: WorkoutBlockInput[]) {
+  return blocks.flatMap((block, blockIdx) =>
+    block.sets.map((set, setIdx) => ({
+      workout_id: workoutId,
+      exercise_id: block.exerciseId,
+      weight: set.weight,
+      reps: set.reps,
+      distance: set.distance,
+      pace_seconds: set.pace_seconds,
+      set_order: blockIdx * 1000 + setIdx,
+    })),
+  );
 }
 
 export async function saveWorkout(input: SaveWorkoutInput): Promise<string> {
@@ -51,15 +115,7 @@ export async function saveWorkout(input: SaveWorkoutInput): Promise<string> {
 
   if (workoutError) throw new Error(workoutError.message);
 
-  const setRows = validBlocks.flatMap((block, blockIdx) =>
-    block.sets.map((set, setIdx) => ({
-      workout_id: workout.id,
-      exercise_id: block.exerciseId,
-      weight: set.weight,
-      reps: set.reps,
-      set_order: blockIdx * 1000 + setIdx,
-    })),
-  );
+  const setRows = toSetRows(workout.id, validBlocks);
 
   const { error: setsError } = await supabase.from("sets").insert(setRows);
   if (setsError) throw new Error(setsError.message);
@@ -92,8 +148,10 @@ export type WorkoutSetRow = {
   id: string;
   weight: number | null;
   reps: number;
+  distance: number | null;
+  pace_seconds: number | null;
   set_order: number;
-  exercise: { id: string; name: string; category: ExerciseCategory } | null;
+  exercise: Exercise | null;
 };
 
 export type WorkoutDetail = {
@@ -107,7 +165,7 @@ export async function fetchWorkout(id: string): Promise<WorkoutDetail | null> {
   const { data, error } = await supabase
     .from("workouts")
     .select(
-      "id, date, notes, sets(id, weight, reps, set_order, exercise:exercises(id, name, category))",
+      "id, date, notes, sets(id, weight, reps, distance, pace_seconds, set_order, exercise:exercises(id, name, category, pace_unit))",
     )
     .eq("id", id)
     .single();
@@ -141,15 +199,7 @@ export async function updateWorkout(
     .eq("id", id);
   if (workoutError) throw new Error(workoutError.message);
 
-  const setRows = validBlocks.flatMap((block, blockIdx) =>
-    block.sets.map((set, setIdx) => ({
-      workout_id: id,
-      exercise_id: block.exerciseId,
-      weight: set.weight,
-      reps: set.reps,
-      set_order: blockIdx * 1000 + setIdx,
-    })),
-  );
+  const setRows = toSetRows(id, validBlocks);
 
   const { error: insertError } = await supabase.from("sets").insert(setRows);
   if (insertError) throw new Error(insertError.message);
@@ -164,25 +214,43 @@ export async function updateWorkout(
   }
 }
 
-// Per-day training load for the activity grid: weighted volume plus raw reps
-// for bodyweight sets, keyed by workout date.
+// A minute of cardio shades the activity grid like this many lbs lifted, so a
+// half-hour run lands in the same range as a typical lifting session.
+const CARDIO_LOAD_PER_MINUTE = 100;
+
+// Per-day training load for the activity grid: weighted volume, raw reps for
+// bodyweight sets, and time spent for cardio, keyed by workout date.
 export async function fetchDailyLoad(): Promise<Record<string, number>> {
   const { data, error } = await supabase
     .from("sets")
-    .select("weight, reps, workout:workouts(date)");
+    .select(
+      "weight, reps, distance, pace_seconds, exercise:exercises(pace_unit), workout:workouts(date)",
+    );
   if (error) throw new Error(error.message);
 
   const rows =
     (data as unknown as {
       weight: number | null;
       reps: number;
+      distance: number | null;
+      pace_seconds: number | null;
+      exercise: { pace_unit: PaceUnit | null } | null;
       workout: { date: string } | null;
     }[]) ?? [];
 
   const byDate: Record<string, number> = {};
   for (const row of rows) {
     if (!row.workout) continue;
-    const load = row.weight != null ? row.weight * row.reps : row.reps;
+    let load = row.weight != null ? row.weight * row.reps : row.reps;
+    if (row.distance != null && row.pace_seconds != null) {
+      load =
+        CARDIO_LOAD_PER_MINUTE *
+        cardioMinutes(
+          row.distance,
+          row.pace_seconds,
+          row.exercise?.pace_unit ?? null,
+        );
+    }
     byDate[row.workout.date] = (byDate[row.workout.date] ?? 0) + load;
   }
   return byDate;
@@ -200,24 +268,19 @@ export async function fetchWorkoutDates(): Promise<string[]> {
 export async function fetchExercise(id: string): Promise<Exercise | null> {
   const { data, error } = await supabase
     .from("exercises")
-    .select("id, name, category")
+    .select("id, name, category, pace_unit")
     .eq("id", id)
     .single();
   if (error) return null;
   return data;
 }
 
-export type ExerciseSetRow = {
-  id: string;
-  weight: number | null;
-  reps: number;
-  workout: { id: string; date: string } | null;
-};
+export type ExerciseSetRow = SetLike & { id: string };
 
 export async function fetchExerciseSets(id: string): Promise<ExerciseSetRow[]> {
   const { data, error } = await supabase
     .from("sets")
-    .select("id, weight, reps, workout:workouts(id, date)")
+    .select("id, weight, reps, distance, pace_seconds, workout:workouts(id, date)")
     .eq("exercise_id", id);
   if (error) throw new Error(error.message);
   return (data as unknown as ExerciseSetRow[]) ?? [];
@@ -230,7 +293,9 @@ export async function fetchExerciseVolumeStats(): Promise<
 > {
   const { data, error } = await supabase
     .from("sets")
-    .select("exercise_id, weight, reps, workout:workouts(id, date)");
+    .select(
+      "exercise_id, weight, reps, distance, pace_seconds, workout:workouts(id, date)",
+    );
   if (error) throw new Error(error.message);
 
   const rows = (data as unknown as (SetLike & { exercise_id: string })[]) ?? [];
@@ -261,7 +326,7 @@ export async function fetchExerciseHistories(): Promise<ExerciseHistory[]> {
   const { data, error } = await supabase
     .from("sets")
     .select(
-      "weight, reps, exercise:exercises(id, name, category), workout:workouts(id, date)",
+      "weight, reps, distance, pace_seconds, exercise:exercises(id, name, category, pace_unit), workout:workouts(id, date)",
     );
   if (error) throw new Error(error.message);
 

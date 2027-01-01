@@ -9,6 +9,7 @@ export const CATEGORY_TEXT: Record<ExerciseCategory, string> = {
   Legs: "text-green-700 dark:text-green-300",
   Shoulders: "text-purple-700 dark:text-purple-300",
   Abs: "text-teal-700 dark:text-teal-300",
+  Cardio: "text-lime-700 dark:text-lime-300",
   Other: "text-slate-600 dark:text-slate-300",
 };
 
@@ -20,5 +21,6 @@ export const CATEGORY_STROKE: Record<ExerciseCategory, string> = {
   Legs: "#15803d",
   Shoulders: "#7e22ce",
   Abs: "#0f766e",
+  Cardio: "#4d7c0f",
   Other: "#475569",
 };

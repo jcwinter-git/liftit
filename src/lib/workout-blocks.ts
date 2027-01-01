@@ -1,7 +1,10 @@
 import type { WorkoutDetail } from "@/lib/api/workouts";
+import { formatPace } from "@/lib/cardio";
 import type { ExerciseCategory } from "@/lib/types";
 
-export type SetRow = { localId: string; weight: string; reps: string };
+export type SetField = "weight" | "reps" | "distance" | "pace";
+
+export type SetRow = { localId: string } & Record<SetField, string>;
 
 export type Block = {
   localId: string;
@@ -15,7 +18,13 @@ export function uid(): string {
 }
 
 export function emptySet(): SetRow {
-  return { localId: uid(), weight: "", reps: "" };
+  return { localId: uid(), weight: "", reps: "", distance: "", pace: "" };
+}
+
+export function hasInput(set: SetRow): boolean {
+  return [set.weight, set.reps, set.distance, set.pace].some(
+    (v) => v.trim() !== "",
+  );
 }
 
 export function emptyBlock(): Block {
@@ -43,7 +52,10 @@ export function blocksFromWorkout(detail: WorkoutDetail): Block[] {
     block.sets.push({
       localId: uid(),
       weight: set.weight == null ? "" : String(set.weight),
-      reps: String(set.reps),
+      // Cardio sets carry a placeholder 0 for reps.
+      reps: set.distance == null ? String(set.reps) : "",
+      distance: set.distance == null ? "" : String(set.distance),
+      pace: set.pace_seconds == null ? "" : formatPace(set.pace_seconds),
     });
   }
 

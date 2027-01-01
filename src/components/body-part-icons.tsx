@@ -1,6 +1,8 @@
 // Body-part glyphs from the hugeicons free set (MIT), inlined so the app
 // doesn't pull in a full icon-data package for seven icons.
 
+import { Dumbbell } from "lucide-react";
+
 type IconProps = { className?: string };
 
 function Svg({ className, children }: IconProps & { children: React.ReactNode }) {
@@ -87,7 +89,7 @@ export function AbsIcon({ className }: IconProps) {
   );
 }
 
-export function OtherIcon({ className }: IconProps) {
+export function CardioIcon({ className }: IconProps) {
   return (
     <Svg className={className}>
       <g stroke="currentColor" strokeWidth={1.5}>
@@ -105,4 +107,8 @@ export function OtherIcon({ className }: IconProps) {
       </g>
     </Svg>
   );
+}
+
+export function OtherIcon({ className }: IconProps) {
+  return <Dumbbell className={className} strokeWidth={1.5} aria-hidden="true" />;
 }

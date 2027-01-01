@@ -10,6 +10,7 @@ import WorkoutsPage from "@/pages/workouts-page";
 import NewWorkoutPage from "@/pages/new-workout-page";
 import WorkoutDetailPage from "@/pages/workout-detail-page";
 import HistoryPage from "@/pages/history-page";
+import ExercisesPage from "@/pages/exercises-page";
 import ExerciseDetailPage from "@/pages/exercise-detail-page";
 
 export default function App() {
@@ -30,6 +31,7 @@ export default function App() {
             <Route path="/workouts/new" element={<NewWorkoutPage />} />
             <Route path="/workouts/:id" element={<WorkoutDetailPage />} />
             <Route path="/history" element={<HistoryPage />} />
+            <Route path="/exercises" element={<ExercisesPage />} />
             <Route path="/exercises/:id" element={<ExerciseDetailPage />} />
           </Route>
         </Route>
